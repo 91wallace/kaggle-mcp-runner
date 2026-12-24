@@ -1,0 +1,37 @@
+{
+  "experiment_id": "tabular-cv-baseline-003",
+  "status": "completed",
+  "kernel_ref": "<owner>/<slug>",
+  "dataset_sources": [
+    "<owner>/<dataset-slug>"
+  ],
+  "hardware": {
+    "accelerator": "cpu",
+    "enable_internet": false
+  },
+  "runtime_seconds": 142.6,
+  "folds": 5,
+  "metrics": {
+    "cv_rmse": 0.4182,
+    "cv_mae": 0.3019,
+    "cv_r2": 0.8745
+  },
+  "baseline_delta": {
+    "cv_rmse": -0.0114,
+    "cv_r2": 0.0082
+  },
+  "artifacts": [
+    {
+      "file": "metrics.json",
+      "bytes": 512
+    },
+    {
+      "file": "report.md",
+      "bytes": 940
+    },
+    {
+      "file": "oof_predictions.parquet",
+      "bytes": 3842100
+    }
+  ]
+}
