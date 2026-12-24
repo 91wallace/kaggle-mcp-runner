@@ -24,20 +24,22 @@ flowchart LR
 ## 3. Design Decisions and Trade-offs
 
 - **Context budget vs. disk budget:** agents read compact summaries (`report.md` or `metrics.json`) capped at 50 to 100 KB instead of dumping logs or multi-megabyte tables into context. Downloads up to 5 to 20 MB go directly to disk; anything larger or of unknown size requires user confirmation.
-- **Deterministic pre-flight vs. prompt-only rules:** prompt instructions alone are easy to bypass under time pressure. `scripts/preflight_job.py` enforces metadata, visibility, protected slugs, syntax, summary contract, and basic secret detection with exit codes before any remote push.
+- **Deterministic pre-flight vs. prompt-only rules:** prompt instructions alone are easy to bypass under time pressure. `scripts/preflight_job.py` enforces metadata, visibility, protected slugs, `.py` and `.ipynb` syntax (safely handling cell magics, line magics, and multiline strings or parenthesized expressions), UTF-8 readability, summary contract, and basic secret detection with structured exit codes before any remote push.
 - **Short polling and bounded retries:** limiting status checks to 1 to 2 quick polls per turn and capping failure retries at 1 to 2 targeted fixes avoids blocking turns and burning accelerator quota on repeated errors.
 - **Private by default:** `is_private: true` is mandatory unless the user explicitly approves `--allow-public`, preventing accidental exposure of notebooks or datasets.
 - **Protected slugs via environment variable:** `KAGGLE_PROTECTED_SLUGS` decouples personal interactive workspace names from the repository so the skill stays generic and portable across teams.
 
 ## 4. Current Status and Limitations
 
-| Scope | Validated Locally | Depends on External User Setup |
+| Scope | Validated Locally and in CI | Depends on External User Setup |
 |---|---|---|
-| `SKILL.md` frontmatter, length, and link hygiene | Yes (CI and local script) | Harness-specific skill loading paths |
-| `scripts/preflight_job.py` checks and `--json` output | Yes (`unittest` suite, offline) | User-provided `KAGGLE_PROTECTED_SLUGS` values |
-| Secret pattern hygiene in job directories | Yes (regex-based, offline) | Dedicated secret scanners in user repositories |
+| `SKILL.md` frontmatter, length (85 lines), and internal links (7 Markdown files) | Yes (local check and GitHub Actions `validate.yml` on `main`) | Harness-specific skill loading paths |
+| `scripts/preflight_job.py` checks (`--json`, `--config-only`, UTF-8 errors, `.ipynb` multiline sanitization) | Yes (15 offline `unittest` cases, local and CI) | User-provided `KAGGLE_PROTECTED_SLUGS` values |
+| Secret pattern hygiene and env-var non-false-positive (`os.environ["KAGGLE_API_TOKEN"]`) | Yes (regex-based, offline, local and CI) | Dedicated secret scanners in user repositories |
 | Live remote batch execution and status polling | No (offline repo tests only) | Official Kaggle MCP server registration, `KAGGLE_API_TOKEN`, and Kaggle account quotas |
 | Large artifact download fallback | No (policy only) | Installed `kaggle` CLI authenticated via `KAGGLE_API_TOKEN` |
+
+Repository state: branch `main` and release `v0.1.0` are published at `91wallace/kaggle-mcp-runner` with the `Validate` workflow passing on GitHub Actions.
 
 ## 5. Installation and Setup
 
@@ -76,7 +78,7 @@ Example prompt once installed:
 
 ```text
 Prepare the job in ./jobs/exp-04 for batch execution on Kaggle using kaggle-mcp-runner:
-run preflight_job.py first, keep it private on CPU with internet disabled, and report the metrics from metrics.json.
+run <skill_dir>/scripts/preflight_job.py first, keep it private on CPU with internet disabled, and report the metrics from metrics.json.
 ```
 
 ## 6. Compact Output Contract
@@ -86,11 +88,12 @@ Every batch script must write a small summary artifact (`report.md` or `metrics.
 - [examples/metrics.example.json](examples/metrics.example.json)
 - [examples/report.example.md](examples/report.example.md)
 
-Quick pre-flight invocation:
+Quick pre-flight invocation (resolved from the installed `<skill_dir>`):
 
 ```bash
-python3 scripts/preflight_job.py /path/to/job_dir
-python3 scripts/preflight_job.py /path/to/job_dir --json
+python3 <skill_dir>/scripts/preflight_job.py /path/to/job_dir
+python3 <skill_dir>/scripts/preflight_job.py /path/to/job_dir --json
+python3 <skill_dir>/scripts/preflight_job.py /path/to/job_dir --config-only
 ```
 
 ## 7. Local Validation and Project Files
