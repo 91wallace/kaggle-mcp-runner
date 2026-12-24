@@ -17,7 +17,7 @@ flowchart LR
     B --> C[scripts/preflight_job.py]
     C -->|Exit 0| D[MCP Oficial do Kaggle / Fallback CLI]
     C -->|Diferente de 0| A
-    D --> E[Resumo compacto: report.md ou metrics.json]
+    D --> E["Resumo compacto: report.md ou metrics.json"]
     E --> A
 ```
 

@@ -9,10 +9,10 @@ Apply these operational guardrails whenever running batch jobs on Kaggle through
 
 ## 1. Local Pre-Flight Before Dispatch
 
-Run the local validator against the job directory before any push or remote run:
+Run the local validator (resolved from the installed `<skill_dir>`) against the job directory before any push or remote run:
 
 ```bash
-python3 scripts/preflight_job.py <job_dir>
+python3 <skill_dir>/scripts/preflight_job.py <job_dir>
 ```
 
 - Require exit code `0` before dispatching to Kaggle.
