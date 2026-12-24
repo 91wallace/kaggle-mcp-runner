@@ -354,6 +354,76 @@ class TestPreflightJob(unittest.TestCase):
             self.assertIn("kernel-metadata.json", payload["checked_files"])
             self.assertIn("run.py", payload["checked_files"])
 
+    def test_notebook_multiline_string_and_parens_with_percent_or_bang_pass(self) -> None:
+        notebook = {
+            "nbformat": 4,
+            "nbformat_minor": 5,
+            "metadata": {},
+            "cells": [
+                {
+                    "cell_type": "code",
+                    "metadata": {},
+                    "source": [
+                        "files = !ls\n",
+                        'TEMPLATE = """\n',
+                        "!important note\n",
+                        "%Y-%m-%d\n",
+                        '"""\n',
+                        "remainder = (\n",
+                        "    17\n",
+                        "    % 5\n",
+                        ")\n",
+                        "open('report.md', 'w').write(f'{TEMPLATE}{remainder}')\n",
+                    ],
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            job_dir = _write_job(
+                Path(tmp),
+                {
+                    "id": "demo-owner/batch-nb-multiline",
+                    "code_file": "run.ipynb",
+                    "is_private": True,
+                },
+                "run.ipynb",
+                json.dumps(notebook),
+            )
+            proc = _run_preflight(job_dir, extra_args=["--json"])
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertTrue(payload["ok"])
+
+    def test_non_utf8_files_return_clean_json_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "kernel-metadata.json").write_bytes(b"\xff\xfe\x00invalid")
+            proc_meta = _run_preflight(base, extra_args=["--json"])
+            self.assertNotEqual(proc_meta.returncode, 0)
+            self.assertEqual(proc_meta.stderr, "")
+            payload_meta = json.loads(proc_meta.stdout)
+            self.assertFalse(payload_meta["ok"])
+            self.assertEqual(payload_meta["errors"][0]["code"], "unreadable_metadata")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            _write_job(
+                base,
+                {
+                    "id": "demo-owner/batch-bad-encoding",
+                    "code_file": "run.py",
+                    "is_private": True,
+                },
+                code_filename=None,
+            )
+            (base / "run.py").write_bytes(b"x = '\xe9'\n")
+            proc_code = _run_preflight(base, extra_args=["--json"])
+            self.assertNotEqual(proc_code.returncode, 0)
+            self.assertEqual(proc_code.stderr, "")
+            payload_code = json.loads(proc_code.stdout)
+            self.assertFalse(payload_code["ok"])
+            self.assertEqual(payload_code["errors"][0]["code"], "unreadable_code_file")
+
     def test_config_only_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             job_dir = _write_job(

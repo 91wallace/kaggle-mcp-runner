@@ -152,6 +152,58 @@ def _resolve_code_path(job_dir: Path, code_file: str) -> tuple[Path | None, str 
     return candidate, None
 
 
+_SHELL_ASSIGN_RE = re.compile(r"^(\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*)!.*$")
+
+
+def _advance_python_line_state(
+    line: str, triple_delim: str | None, bracket_depth: int
+) -> tuple[str | None, int]:
+    """Track triple-quoted string and bracket nesting across lines."""
+    i = 0
+    n = len(line)
+    in_single: str | None = None
+    while i < n:
+        ch = line[i]
+        if triple_delim is not None:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if line.startswith(triple_delim, i):
+                triple_delim = None
+                i += 3
+                continue
+            i += 1
+            continue
+        if in_single is not None:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == in_single:
+                in_single = None
+            i += 1
+            continue
+        if ch == "#":
+            break
+        if line.startswith('"""', i):
+            triple_delim = '"""'
+            i += 3
+            continue
+        if line.startswith("'''", i):
+            triple_delim = "'''"
+            i += 3
+            continue
+        if ch in ('"', "'"):
+            in_single = ch
+            i += 1
+            continue
+        if ch in "([{":
+            bracket_depth += 1
+        elif ch in ")]}":
+            bracket_depth = max(0, bracket_depth - 1)
+        i += 1
+    return triple_delim, bracket_depth
+
+
 def _sanitize_notebook_cell(source: str) -> str | None:
     lines = source.splitlines()
     for line in lines:
@@ -162,13 +214,23 @@ def _sanitize_notebook_cell(source: str) -> str | None:
             return None
         break
     cleaned: list[str] = []
+    triple_delim: str | None = None
+    bracket_depth = 0
     for line in lines:
-        stripped = line.lstrip()
-        if stripped.startswith("%") or stripped.startswith("!"):
-            indent = line[: len(line) - len(stripped)]
-            cleaned.append(f"{indent}pass")
-        else:
-            cleaned.append(line)
+        if triple_delim is None and bracket_depth == 0:
+            stripped = line.lstrip()
+            if stripped.startswith("%") or stripped.startswith("!"):
+                indent = line[: len(line) - len(stripped)]
+                cleaned.append(f"{indent}pass")
+                continue
+            shell_assign = _SHELL_ASSIGN_RE.match(line)
+            if shell_assign:
+                cleaned.append(f"{shell_assign.group(1)}None")
+                continue
+        cleaned.append(line)
+        triple_delim, bracket_depth = _advance_python_line_state(
+            line, triple_delim, bracket_depth
+        )
     return "\n".join(cleaned)
 
 
@@ -294,12 +356,12 @@ def validate_job(
     checked_files.append("kernel-metadata.json")
     try:
         meta_raw = meta_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         errors.append(
             {
                 "code": "unreadable_metadata",
                 "file": "kernel-metadata.json",
-                "message": f"Cannot read kernel-metadata.json: {exc}",
+                "message": f"Cannot read kernel-metadata.json as UTF-8: {exc}",
             }
         )
         return {
@@ -433,12 +495,12 @@ def validate_job(
 
     try:
         code_raw = code_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         errors.append(
             {
                 "code": "unreadable_code_file",
                 "file": rel_code,
-                "message": f"Cannot read code file {rel_code}: {exc}",
+                "message": f"Cannot read code file {rel_code} as UTF-8: {exc}",
             }
         )
         return {
