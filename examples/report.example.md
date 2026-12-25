@@ -3,7 +3,7 @@
 - Status: completed
 - Kernel: `<owner>/<slug>`
 - Input dataset: `<owner>/<dataset-slug>`
-- Hardware: CPU (`enable_internet: false`)
+- Hardware: CPU (`enable_internet: true`)
 - Runtime: 142.6 s
 
 ## Key Metrics (5-Fold CV)

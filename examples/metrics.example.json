@@ -7,7 +7,7 @@
   ],
   "hardware": {
     "accelerator": "cpu",
-    "enable_internet": false
+    "enable_internet": true
   },
   "runtime_seconds": 142.6,
   "folds": 5,

@@ -25,7 +25,7 @@ flowchart LR
 
 - **Orçamento de contexto vs. disco:** o agente lê resumos compactos (`report.md` ou `metrics.json`) limitados a cerca de 50 a 100 KB, evitando despejar logs extensos ou tabelas grandes no contexto. Downloads de até 5 a 20 MB vão direto para disco; acima de 20 MB ou com tamanho desconhecido exige confirmação explícita do usuário.
 - **Pre-flight determinístico vs. regras apenas em prompt:** instruções apenas em texto falham com facilidade sob pressão. `scripts/preflight_job.py` valida metadados, visibilidade, slugs protegidos, sintaxe de `.py` e `.ipynb` (preservando strings multilinhas e expressões entre parênteses ao sanitizar magics), leitura UTF-8, contrato de resumo e higiene básica de segredos com códigos de saída estruturados antes de qualquer envio remoto.
-- **Polling curto e teto de retry:** limitar a 1 a 2 consultas rápidas de status por turno e a no máximo 1 a 2 correções direcionadas evita travar a sessão e desperdiçar cota de acelerador em falhas repetidas.
+- **Progresso orientado a eventos vs. polling curto:** quando um relay HTTPS/SSE de saída (como `ntfy` ou um endpoint SSE próprio) está configurado, `scripts/watch_progress.py` roda em background sem abrir porta local nem túnel, grava atualizações compactas em `progress.json` e encerra em `completed` (`0`), `failed` (`2`), `timeout` (`3`) ou alertas de anomalia (`4` via `--exit-on alert`) para acordar o agente reativamente. Sem relay, limitar as consultas MCP a 1 a 2 checagens rápidas por turno e a no máximo 1 a 2 correções direcionadas evita travar a sessão e desperdiçar cota de acelerador.
 - **Privacidade por padrão:** `is_private: true` é obrigatório salvo uso explícito de `--allow-public`, reduzindo o risco de expor notebooks ou datasets por acidente.
 - **Slugs protegidos por variável de ambiente:** `KAGGLE_PROTECTED_SLUGS` desacopla nomes de sessões interativas pessoais do repositório, mantendo a skill genérica e reutilizável.
 
@@ -33,8 +33,8 @@ flowchart LR
 
 | Escopo | Validado localmente e no CI | Depende de configuração externa do usuário |
 |---|---|---|
-| Frontmatter, tamanho (85 linhas) e links internos (7 arquivos Markdown) do `SKILL.md` | Sim (checagem local e GitHub Actions `validate.yml` na `main`) | Caminhos de descoberta específicos de cada harness |
-| Regras de `scripts/preflight_job.py` (`--json`, `--config-only`, erros UTF-8, sanitização `.ipynb`) | Sim (15 testes `unittest` offline, local e CI) | Lista definida em `KAGGLE_PROTECTED_SLUGS` |
+| Frontmatter, tamanho (abaixo de 100 linhas) e links internos (7 arquivos Markdown) do `SKILL.md` | Sim (checagem local e GitHub Actions `validate.yml` na `main`) | Caminhos de descoberta específicos de cada harness |
+| Regras de `scripts/preflight_job.py` e listener `scripts/watch_progress.py` (`--sse-url`, `--exit-on`, `progress.json`, `examples/progress_emitter.py`) | Sim (suíte `unittest` offline, local e CI) | Lista em `KAGGLE_PROTECTED_SLUGS`, URL do relay SSE e `KAGGLE_PROGRESS_TOKEN` |
 | Detecção básica de segredos e ausência de falso positivo em `os.environ["KAGGLE_API_TOKEN"]` | Sim (regex local, offline, local e CI) | Scanners dedicados de segredos nos repositórios do usuário |
 | Execução batch remota ao vivo e polling | Não (testes do repo são offline) | Registro do servidor MCP oficial, `KAGGLE_API_TOKEN` e cotas da conta Kaggle |
 | Fallback de download de artefatos grandes | Não (apenas política) | CLI `kaggle` instalada e autenticada via `KAGGLE_API_TOKEN` |
@@ -78,7 +78,7 @@ Exemplo de prompt após a instalação:
 
 ```text
 Prepare o job em ./jobs/exp-04 para execução batch no Kaggle usando kaggle-mcp-runner:
-rode <skill_dir>/scripts/preflight_job.py antes, mantenha privado em CPU sem internet e reporte as métricas de metrics.json.
+rode <skill_dir>/scripts/preflight_job.py antes, mantenha privado em CPU com internet habilitada e reporte as métricas de metrics.json.
 ```
 
 ## 6. Contrato de saída compacta
@@ -87,23 +87,31 @@ Todo script de job deve gerar um arquivo de resumo compacto (`report.md` ou `met
 
 - [examples/metrics.example.json](examples/metrics.example.json)
 - [examples/report.example.md](examples/report.example.md)
+- [examples/progress_emitter.py](examples/progress_emitter.py)
 
-Exemplo rápido do validador local (a partir do `<skill_dir>` instalado):
+Exemplo rápido do validador local e do listener SSE em background (a partir do `<skill_dir>` instalado):
 
 ```bash
 python3 <skill_dir>/scripts/preflight_job.py /caminho/para/pasta_do_job
 python3 <skill_dir>/scripts/preflight_job.py /caminho/para/pasta_do_job --json
 python3 <skill_dir>/scripts/preflight_job.py /caminho/para/pasta_do_job --config-only
+
+# Listener HTTPS/SSE opcional em background (sem abrir porta local nem túnel)
+export KAGGLE_PROGRESS_SSE_URL="https://ntfy.sh/<topico-aleatorio-alta-entropia>/sse"
+python3 <skill_dir>/scripts/watch_progress.py --run-id exp-04 --state-file progress.json --exit-on alert
 ```
+
+Nunca inclua `KAGGLE_API_TOKEN`, credenciais ou linhas sensíveis de datasets nos payloads de progresso. Use um tópico aleatório de alta entropia ou um relay SSE próprio autenticado via `KAGGLE_PROGRESS_TOKEN` (variável de ambiente ou Kaggle Secrets).
 
 ## 7. Validação local e arquivos do projeto
 
 Execute as checagens locais antes de abrir um pull request:
 
 ```bash
-python3 -m py_compile scripts/preflight_job.py tests/test_preflight_job.py
+python3 -m py_compile scripts/preflight_job.py scripts/watch_progress.py examples/progress_emitter.py tests/test_preflight_job.py tests/test_watch_progress.py
 python3 -m unittest discover -s tests -v
 python3 scripts/preflight_job.py --help
+python3 scripts/watch_progress.py --help
 ```
 
 - [CONTRIBUTING.md](CONTRIBUTING.md)

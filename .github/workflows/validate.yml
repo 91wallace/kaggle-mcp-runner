@@ -148,10 +148,12 @@ jobs:
           EOF
 
       - name: Compile Python modules
-        run: python -m py_compile scripts/preflight_job.py tests/test_preflight_job.py
+        run: python -m py_compile scripts/preflight_job.py scripts/watch_progress.py examples/progress_emitter.py tests/test_preflight_job.py tests/test_watch_progress.py
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
       - name: CLI smoke check
-        run: python scripts/preflight_job.py --help
+        run: |
+          python scripts/preflight_job.py --help
+          python scripts/watch_progress.py --help

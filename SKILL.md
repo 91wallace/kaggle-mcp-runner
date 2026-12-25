@@ -31,14 +31,16 @@ python3 <skill_dir>/scripts/preflight_job.py <job_dir>
 
 - Default to CPU execution (`enable_gpu: false`, `enable_tpu: false`).
 - Enable GPU or TPU only when the workload requires acceleration or the user explicitly requests it. Check accelerator quota before dispatching accelerated runs.
-- Set `enable_internet: false` for offline jobs that only process attached datasets.
+- Always enable internet by default when starting Kaggle sessions or saving/running notebooks via MCP (`enableInternet: true`, `hasEnableInternet: true`, and `enable_internet: true` in metadata) unless the user explicitly requests an offline run (`enable_internet: false`).
 - Reference existing large datasets via `dataset_sources` (`<owner>/<slug>`) instead of downloading them locally only to re-upload.
 
-## 4. Short Polling and Retry Ceiling
+## 4. Progress Tracking, Short Polling, and Retry Ceiling
 
-- Perform at most 1 to 2 quick status checks per turn.
-- If the job is still queued or running after a few minutes, record the run identifier (`<owner>/<slug>` and version or session ID) and end the turn instead of blocking in a long loop.
-- On failure, inspect only the tail of the execution log.
+- When an outbound HTTPS/SSE progress channel is configured (for example an `ntfy` topic or self-hosted SSE relay), run `python3 <skill_dir>/scripts/watch_progress.py --sse-url <url> --run-id <run_id> --state-file progress.json --exit-on alert` as a background task and end the turn. The listener updates `progress.json` on each event and exits on `completed` (`0`), `failed` (`2`), `timeout` (`3`), or matched anomaly alerts (`4`), waking the agent reactively.
+- When asked for mid-run status, read the compact local `progress.json` instead of dumping remote logs.
+- Never include `KAGGLE_API_TOKEN`, credentials, or sensitive data rows in progress event payloads; supply relay auth tokens only via `KAGGLE_PROGRESS_TOKEN` or Kaggle Secrets.
+- Without a progress channel, perform at most 1 to 2 quick MCP status checks per turn. If the job is still queued or running after a few minutes, record the run identifier (`<owner>/<slug>` and version or session ID) and end the turn instead of blocking in a long loop.
+- On failure or anomaly wakeup, inspect only the tail of the execution log.
 - Allow at most 1 to 2 targeted code or configuration fixes after a failure. If the run still fails, stop and report the root cause to the user.
 
 ## 5. Protected Interactive Sessions and Visibility
@@ -77,9 +79,9 @@ Stop immediately and ask the user before proceeding if any of the following occu
 | Direct context read | 50 to 100 KB (a few hundred lines) | Summarize or slice before reading |
 | Direct disk download | Up to 5 to 20 MB without confirmation | Above 20 MB or unknown size requires explicit user confirmation |
 | Hardware | CPU (`enable_gpu: false`, `enable_tpu: false`) | Workload requires GPU/TPU or user requests it |
-| Network | `enable_internet: false` for offline jobs | Enable only when job must fetch remote packages or data |
+| Network | Internet enabled by default (`enableInternet: true`, `hasEnableInternet: true`, `enable_internet: true`) when starting sessions or notebooks via MCP | Disable (`false`) only when the user explicitly requests an offline run |
 | Visibility | `is_private: true` | Explicit user request for public visibility |
 | Protected slugs | All entries in `KAGGLE_PROTECTED_SLUGS` | Never modify; use a dedicated `<owner>/<slug>` |
-| Polling per turn | 1 to 2 quick checks, then end turn | Resume in a later turn using the recorded run identifier |
+| Progress & polling | Background SSE listener (`scripts/watch_progress.py`) or 1 to 2 quick MCP checks per turn | Pass `--exit-on alert` for early anomaly wakeup; otherwise wait for `completed`/`failed` or resume later |
 | Failure retries | At most 1 to 2 targeted fixes | Stop and report root cause after ceiling is reached |
 | Summary artifact | `report.md` or `metrics.json` required | `--skip-summary-check` only for approved exceptions |
